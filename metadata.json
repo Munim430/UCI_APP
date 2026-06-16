@@ -1,0 +1,6 @@
+{
+  "name": "UCI",
+  "description": "Universal Collegiate Index (UCI) - Guided study abroad admissions platform for Bangladeshi students.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
