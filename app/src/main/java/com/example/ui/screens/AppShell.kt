@@ -104,16 +104,16 @@ fun MainScaffold(
         bottomBar = {
             NavigationBar(
                 containerColor = Color.White,
-                tonalElevation = 8.dp,
+                tonalElevation = 1.dp,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                    .fillMaxWidth()
                     .testTag("app_bottom_nav")
             ) {
                  NavigationBarItem(
                     selected = selectedTab == 0,
                     onClick = { onTabSelected(0) },
                     icon = { iconHolder(selectedTab == 0, Icons.Filled.Home, Icons.Outlined.Home, "Home") },
-                    label = { Text("Home", fontSize = 11.sp) },
+                    label = { Text("Home", fontSize = 11.sp, maxLines = 1) },
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = UciSecondary,
                         selectedTextColor = UciSecondary,
@@ -124,11 +124,11 @@ fun MainScaffold(
                     modifier = Modifier.testTag("nav_item_home")
                 )
 
-                NavigationBarItem(
+                 NavigationBarItem(
                     selected = selectedTab == 1,
                     onClick = { onTabSelected(1) },
-                    icon = { iconHolder(selectedTab == 1, Icons.Filled.Favorite, Icons.Outlined.FavoriteBorder, "Favorites") },
-                    label = { Text("Curated", fontSize = 11.sp) },
+                    icon = { iconHolder(selectedTab == 1, Icons.Filled.Explore, Icons.Outlined.Explore, "Explore") },
+                    label = { Text("Explore", fontSize = 11.sp, maxLines = 1) },
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = UciSecondary,
                         selectedTextColor = UciSecondary,
@@ -139,11 +139,11 @@ fun MainScaffold(
                     modifier = Modifier.testTag("nav_item_favorites")
                 )
 
-                NavigationBarItem(
+                 NavigationBarItem(
                     selected = selectedTab == 2,
                     onClick = { onTabSelected(2) },
-                    icon = { iconHolder(selectedTab == 2, Icons.Filled.FolderOpen, Icons.Outlined.Folder, "Documents") },
-                    label = { Text("Documents", fontSize = 11.sp) },
+                    icon = { iconHolder(selectedTab == 2, Icons.Filled.Folder, Icons.Outlined.FolderOpen, "Vault") },
+                    label = { Text("Vault", fontSize = 11.sp, maxLines = 1) },
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = UciSecondary,
                         selectedTextColor = UciSecondary,
@@ -154,11 +154,11 @@ fun MainScaffold(
                     modifier = Modifier.testTag("nav_item_documents")
                 )
 
-                NavigationBarItem(
+                 NavigationBarItem(
                     selected = selectedTab == 3,
                     onClick = { onTabSelected(3) },
-                    icon = { iconHolder(selectedTab == 3, Icons.Filled.AssignmentTurnedIn, Icons.Outlined.Assignment, "Applications") },
-                    label = { Text("My Application", fontSize = 11.sp) },
+                    icon = { iconHolder(selectedTab == 3, Icons.Filled.List, Icons.Outlined.List, "Journey") },
+                    label = { Text("Journey", fontSize = 11.sp, maxLines = 1) },
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = UciSecondary,
                         selectedTextColor = UciSecondary,
@@ -169,11 +169,11 @@ fun MainScaffold(
                     modifier = Modifier.testTag("nav_item_applications")
                 )
 
-                NavigationBarItem(
+                 NavigationBarItem(
                     selected = selectedTab == 4,
                     onClick = { onTabSelected(4) },
-                    icon = { iconHolder(selectedTab == 4, Icons.Filled.MenuOpen, Icons.Outlined.Menu, "More") },
-                    label = { Text("More", fontSize = 11.sp) },
+                    icon = { iconHolder(selectedTab == 4, Icons.Filled.Menu, Icons.Outlined.Menu, "More") },
+                    label = { Text("More", fontSize = 11.sp, maxLines = 1) },
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = UciSecondary,
                         selectedTextColor = UciSecondary,

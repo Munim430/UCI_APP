@@ -18,7 +18,9 @@ data class UserProfile(
     val budget: String = "",
     val ieltsScore: Double = 0.0,
     val topikLevel: Int = 0,
-    val passportStatus: String = "No Passport" // "No Passport", "In Process", "Ready"
+    val passportStatus: String = "No Passport", // "No Passport", "In Process", "Ready"
+    val savedPrograms: String = "",
+    val completedRoadmapSteps: String = ""
 ) {
     fun getCompletionPercentage(): Int {
         var filled = 0
@@ -65,7 +67,9 @@ data class Program(
     val description: String = "",
     val isVerified: Boolean = true,
     val scholarshipAvailable: String = "Up to 50%",
-    val logoUrl: String = ""
+    val logoUrl: String = "",
+    val location: String = "",
+    val acceptanceRate: String = "85%"
 )
 
 @JsonClass(generateAdapter = true)
@@ -190,3 +194,21 @@ data class ChecklistItem(
         }
     }
 }
+
+@JsonClass(generateAdapter = true)
+data class PaymentSubmission(
+    val id: String,
+    val student_id: String,
+    val package_id: String,
+    val payment_method: String, // "bKash", "Nagad"
+    val sender_phone: String,
+    val transaction_id: String,
+    val amount: String,
+    val screenshot_path: String,
+    val status: String, // "Pending verification", "Approved", "Rejected", "Correction required"
+    val admin_note: String,
+    val submitted_at: String,
+    val verified_at: String,
+    val verified_by: String
+)
+

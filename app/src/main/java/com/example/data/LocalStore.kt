@@ -27,6 +27,9 @@ class LocalStore(context: Context) {
     private val checklistItemListAdapter = moshi.adapter<List<ChecklistItem>>(
         Types.newParameterizedType(List::class.java, ChecklistItem::class.java)
     )
+    private val paymentSubmissionAdapter = moshi.adapter<List<PaymentSubmission>>(
+        Types.newParameterizedType(List::class.java, PaymentSubmission::class.java)
+    )
 
     fun clearAll() {
         prefs.edit().clear().apply()
@@ -233,6 +236,48 @@ class LocalStore(context: Context) {
         return defaultMessages
     }
 
+    fun savePaymentSubmissions(email: String, submissions: List<PaymentSubmission>) {
+        try {
+            val json = paymentSubmissionAdapter.toJson(submissions)
+            prefs.edit().putString("payment_submissions_$email", json).apply()
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    fun getPaymentSubmissions(email: String): List<PaymentSubmission> {
+        val json = prefs.getString("payment_submissions_$email", null)
+        if (json != null) {
+            try {
+                return paymentSubmissionAdapter.fromJson(json) ?: emptyList()
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+        return emptyList()
+    }
+
+    fun saveAllPaymentSubmissions(submissions: List<PaymentSubmission>) {
+        try {
+            val json = paymentSubmissionAdapter.toJson(submissions)
+            prefs.edit().putString("payment_submissions_all_users", json).apply()
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    fun getAllPaymentSubmissions(): List<PaymentSubmission> {
+        val json = prefs.getString("payment_submissions_all_users", null)
+        if (json != null) {
+            try {
+                return paymentSubmissionAdapter.fromJson(json) ?: emptyList()
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+        return emptyList()
+    }
+
     // Preloaded verified UCI partner universities/programmes from backend data
     private fun getPreloadedPrograms(): List<Program> {
         return listOf(
@@ -250,7 +295,9 @@ class LocalStore(context: Context) {
                 topikRequirement = 0,
                 description = "Asia Pacific University is an award-winning premier Malaysian university with high-tech campus settings, offering stellar job placements in cyber-defense and programming.",
                 isVerified = true,
-                scholarshipAvailable = "Up to 30% Merit Scholarship"
+                scholarshipAvailable = "Up to 30% Merit Scholarship",
+                location = "Kuala Lumpur, Malaysia",
+                acceptanceRate = "85%"
             ),
             Program(
                 id = "prog_my_2",
@@ -266,7 +313,9 @@ class LocalStore(context: Context) {
                 topikRequirement = 0,
                 description = "Taylor's is ranked among the top private universities in Southeast Asia. This business degree carries dual qualification possibilities with UK partner systems.",
                 isVerified = true,
-                scholarshipAvailable = "Up to 50% Tuition Waiver"
+                scholarshipAvailable = "Up to 50% Tuition Waiver",
+                location = "Subang Jaya, Malaysia",
+                acceptanceRate = "70%"
             ),
             Program(
                 id = "prog_kr_1",
@@ -282,7 +331,9 @@ class LocalStore(context: Context) {
                 topikRequirement = 3,
                 description = "Hanyang University is a prestigious high-ranking Korean institution. ERICA Campus specializes in industry-academic cooperation with jobs in Samsung/LG.",
                 isVerified = true,
-                scholarshipAvailable = "30% - 100% TOPIK-based Scholarship"
+                scholarshipAvailable = "30% - 100% TOPIK-based Scholarship",
+                location = "Ansan, South Korea",
+                acceptanceRate = "68%"
             ),
             Program(
                 id = "prog_kr_2",
@@ -298,7 +349,9 @@ class LocalStore(context: Context) {
                 topikRequirement = 4,
                 description = "Prestigious Jesuit institution in Seoul, offering top-tier research labs in computational algorithms and deep neural networks. Global partner index verified.",
                 isVerified = true,
-                scholarshipAvailable = "Up to 100% Brain Korea 21 Research Scholarship"
+                scholarshipAvailable = "Up to 100% Brain Korea 21 Research Scholarship",
+                location = "Seoul, South Korea",
+                acceptanceRate = "12%"
             ),
             Program(
                 id = "prog_uk_1",
@@ -314,7 +367,9 @@ class LocalStore(context: Context) {
                 topikRequirement = 0,
                 description = "Located in the heart of Midlands, Coventry is renowned for project-based learning and excellent post-study work visa support for Bangladeshi healthcare leaders.",
                 isVerified = true,
-                scholarshipAvailable = "£2,500 International Vice-Chancellor Award"
+                scholarshipAvailable = "£2,500 International Vice-Chancellor Award",
+                location = "Coventry, United Kingdom",
+                acceptanceRate = "32%"
             ),
             Program(
                 id = "prog_uk_2",
@@ -323,14 +378,16 @@ class LocalStore(context: Context) {
                 country = "United Kingdom",
                 degreeLevel = "Bachelor",
                 subject = "Engineering",
-                tuitionFee = "৳21,00,000 / Year",
+                tuitionFee = "৳21,0,000 / Year",
                 duration = "3 Years",
                 intake = "September 2026",
                 ieltsRequirement = 6.0,
                 topikRequirement = 0,
                 description = "Portsmouth is high-ranked in student satisfaction with state-of-the-art engineering laboratories and deep integration with engineering industries along the south coast.",
                 isVerified = true,
-                scholarshipAvailable = "Up to £5,000 Chancellor Merit Scholarship"
+                scholarshipAvailable = "Up to £5,000 Chancellor Merit Scholarship",
+                location = "Portsmouth, United Kingdom",
+                acceptanceRate = "79%"
             ),
             Program(
                 id = "prog_de_1",
@@ -339,14 +396,70 @@ class LocalStore(context: Context) {
                 country = "Germany",
                 degreeLevel = "Master",
                 subject = "Business Administration",
-                tuitionFee = "৳11,00,000 / Year",
+                tuitionFee = "৳11,0,000 / Year",
                 duration = "2 Years",
                 intake = "October 2026",
                 ieltsRequirement = 0.0, // 0 means MOI (Medium of Instruction) accepted
                 topikRequirement = 0,
                 description = "Located in Berlin, this program focuses on building practical entrepreneurial leadership capability with optional German language coaching and high job prospective.",
                 isVerified = true,
-                scholarshipAvailable = "20% Early Bird Scholarship"
+                scholarshipAvailable = "20% Early Bird Scholarship",
+                location = "Berlin, Germany",
+                acceptanceRate = "82%"
+            ),
+            Program(
+                id = "prog_us_1",
+                universityName = "Arizona State University",
+                courseName = "M.S. in Information Technology (STEM)",
+                country = "USA",
+                degreeLevel = "Master",
+                subject = "Information Technology",
+                tuitionFee = "৳36,50,000 / Year",
+                duration = "1.5 Years",
+                intake = "September 2026",
+                ieltsRequirement = 6.5,
+                topikRequirement = 0,
+                description = "ASU is ranked #1 for innovation in the US. This IT program has strong STEM extension opportunities and post-study work visa support in Phoenix and Silicon Valley.",
+                isVerified = true,
+                scholarshipAvailable = "Up to $10,000 New American University Award",
+                location = "Tempe, Arizona, USA",
+                acceptanceRate = "88%"
+            ),
+            Program(
+                id = "prog_ca_1",
+                universityName = "University of Windsor",
+                courseName = "Master of Applied Computing",
+                country = "Canada",
+                degreeLevel = "Master",
+                subject = "Computer Science",
+                tuitionFee = "৳28,0,000 / Year",
+                duration = "2 Years",
+                intake = "September 2026",
+                ieltsRequirement = 6.5,
+                topikRequirement = 0,
+                description = "Renowned practical computer science master in Ontario with mandatory internship options and high eligibility for Canadian PGWP post-graduation permit.",
+                isVerified = true,
+                scholarshipAvailable = "CAD 5,000 Entrance Scholarship",
+                location = "Windsor, Ontario, Canada",
+                acceptanceRate = "60%"
+            ),
+            Program(
+                id = "prog_au_1",
+                universityName = "Macquarie University",
+                courseName = "Master of Business Analytics",
+                country = "Australia",
+                degreeLevel = "Master",
+                subject = "Data Analytics",
+                tuitionFee = "৳32,0,000 / Year",
+                duration = "2 Years",
+                intake = "July 2026",
+                ieltsRequirement = 6.5,
+                topikRequirement = 0,
+                description = "Located in Sydney's high-tech corridor, Macquarie boasts incredible corporate links and extended post-study visa rights for regional growth sectors.",
+                isVerified = true,
+                scholarshipAvailable = "AUD 10,000 Vice-Chancellor Academic Scholarship",
+                location = "Sydney, New South Wales, Australia",
+                acceptanceRate = "40%"
             )
         )
     }

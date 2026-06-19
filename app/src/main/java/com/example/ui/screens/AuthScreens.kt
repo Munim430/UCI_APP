@@ -70,18 +70,26 @@ fun OnboardingScreen(
     // Helper to finish onboarding and save data
     val completeOnboarding = { emailToUse: String, isGuestMode: Boolean ->
         coroutineScope.launch {
-            // 1. Perform log-in/mock auth
+            // 1. Perform register/sign-in auth with online Supabase routing
             val loginSuccess = if (isGuestMode) {
                 repository.login(emailToUse, "")
             } else {
-                repository.login(emailToUse, if (emailToUse == "munimm247@gmail.com") "0" else inlinePassword)
+                if (inlineIsSignUp && emailToUse != "munimm247@gmail.com") {
+                    repository.register(
+                        email = emailToUse,
+                        password = inlinePassword,
+                        fullName = emailToUse.substringBefore("@").replaceFirstChar { if (it.isLowerCase()) it.titlecase(java.util.Locale.getDefault()) else it.toString() }
+                    )
+                } else {
+                    repository.login(emailToUse, if (emailToUse == "munimm247@gmail.com") "0" else inlinePassword)
+                }
             }
             
             if (loginSuccess) {
                 // 2. Fetch existing profile or create new, then merge selections
                 val currentProfile = repository.userProfile.value
                 val updatedProfile = currentProfile.copy(
-                    fullName = if (isGuestMode) "Guest Scholar" else if (emailToUse == "munimm247@gmail.com") "Munim Ahmed" else emailToUse.substringBefore("@"),
+                    fullName = if (isGuestMode) "Guest Scholar" else if (emailToUse == "munimm247@gmail.com") "Munim Ahmed" else currentProfile.fullName.ifBlank { emailToUse.substringBefore("@") },
                     intendedCountry = if (selectedCountries.isEmpty()) "Open to all" else selectedCountries.joinToString(", "),
                     educationLevel = selectedStudyLevel.ifBlank { "Bachelor's" },
                     preferredSubject = if (selectedSubjects.isEmpty()) "Not sure yet" else selectedSubjects.joinToString(", "),
@@ -91,7 +99,7 @@ fun OnboardingScreen(
                 repository.updateProfile(updatedProfile)
                 repository.triggerSuccessAnimationEvent("Admissions Profile Created!\nMatch Vacancies Loaded.")
             } else {
-                inlineErrorMsg = "Frictionless authentication failed. Please enter test accounts."
+                inlineErrorMsg = repository.error.value ?: "Authentication failed. Please check credentials or network."
             }
         }
     }

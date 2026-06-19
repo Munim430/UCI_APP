@@ -16,6 +16,7 @@ import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.POST
 import retrofit2.http.PUT
+import retrofit2.http.PATCH
 import retrofit2.http.Query
 import java.util.concurrent.TimeUnit
 
@@ -189,6 +190,14 @@ interface SupabaseApi {
         @Query("select") select: String = "*"
     ): List<Map<String, Any>>
 
+    @POST("rest/v1/verified_programmes")
+    suspend fun insertVerifiedProgram(
+        @Header("apikey") apiKey: String,
+        @Header("Authorization") authorization: String,
+        @Header("Prefer") prefer: String = "return=representation",
+        @Body program: Map<String, Any>
+    ): List<Map<String, Any>>
+
     // Get Signed Upload URL
     @POST("storage/v1/object/upload/sign/{bucket}/{path}")
     suspend fun getSignedUploadUrl(
@@ -208,6 +217,31 @@ interface SupabaseApi {
         @retrofit2.http.Path(value = "path", encoded = true) path: String,
         @Body request: SupabaseSignedDownloadRequest
     ): SupabaseSignedDownloadResponse
+
+    // Payment submissions table (GET, POST, PATCH)
+    @GET("rest/v1/payment_submissions")
+    suspend fun getPaymentSubmissions(
+        @Header("apikey") apiKey: String,
+        @Header("Authorization") authorization: String,
+        @Query("select") select: String = "*",
+        @Query("student_id") studentIdFilter: String? = null
+    ): List<Map<String, Any>>
+
+    @POST("rest/v1/payment_submissions")
+    suspend fun insertPaymentSubmission(
+        @Header("apikey") apiKey: String,
+        @Header("Authorization") authorization: String,
+        @Header("Prefer") prefer: String = "return=representation",
+        @Body submission: Map<String, Any>
+    ): List<Map<String, Any>>
+
+    @PATCH("rest/v1/payment_submissions")
+    suspend fun updatePaymentSubmission(
+        @Header("apikey") apiKey: String,
+        @Header("Authorization") authorization: String,
+        @Query("id") idFilter: String,
+        @Body updates: Map<String, Any>
+    ): List<Map<String, Any>>
 }
 
 // ==========================================

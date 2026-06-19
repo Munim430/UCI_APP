@@ -46,14 +46,30 @@ class UciRepository(private val context: Context) {
     }
 
     suspend fun toggleFavorite(programId: String) = withContext(Dispatchers.IO) {
-        val allFavorites = favoriteDao.getFavoritePrograms()
-        // Determine if already present inside the DB
-        var alreadyFavorite = false
         val currentList = firstOrNull(favoriteDao.getFavoritePrograms())
-        if (currentList != null && currentList.any { it.programId == programId }) {
+        val isFav = currentList != null && currentList.any { it.programId == programId }
+        
+        if (isFav) {
             favoriteDao.deleteFavorite(programId)
         } else {
             favoriteDao.insertFavorite(FavoriteProgram(programId = programId))
+        }
+
+        val currentProfile = _userProfile.value
+        val list = currentProfile.savedPrograms.split(",")
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .toMutableSet()
+            
+        if (isFav) {
+            list.remove(programId)
+        } else {
+            list.add(programId)
+        }
+        
+        val newSavedStr = list.joinToString(",")
+        withContext(Dispatchers.Main) {
+            updateProfile(currentProfile.copy(savedPrograms = newSavedStr))
         }
     }
 
@@ -73,11 +89,25 @@ class UciRepository(private val context: Context) {
         return result
     }
 
+    private val moshiSerial = com.squareup.moshi.Moshi.Builder().build()
+    private val applicationsAdapter = moshiSerial.adapter<List<Application>>(
+        com.squareup.moshi.Types.newParameterizedType(List::class.java, Application::class.java)
+    )
+    private val checklistAdapter = moshiSerial.adapter<List<ChecklistItem>>(
+        com.squareup.moshi.Types.newParameterizedType(List::class.java, ChecklistItem::class.java)
+    )
+
     private val _currentUserEmail = MutableStateFlow<String?>(localStore.loggedInUserEmail)
     val currentUserEmail: StateFlow<String?> = _currentUserEmail
 
     private val _userProfile = MutableStateFlow<UserProfile>(UserProfile(""))
     val userProfile: StateFlow<UserProfile> = _userProfile
+
+    private val _paymentSubmissions = MutableStateFlow<List<PaymentSubmission>>(emptyList())
+    val paymentSubmissions: StateFlow<List<PaymentSubmission>> = _paymentSubmissions
+
+    private val _allUserPaymentSubmissions = MutableStateFlow<List<PaymentSubmission>>(emptyList())
+    val allUserPaymentSubmissions: StateFlow<List<PaymentSubmission>> = _allUserPaymentSubmissions
 
     private val _programs = MutableStateFlow<List<Program>>(emptyList())
     val programs: StateFlow<List<Program>> = _programs
@@ -141,6 +171,7 @@ class UciRepository(private val context: Context) {
         }
         _checklist.value = updated
         localStore.saveChecklist(email, updated)
+        triggerProfileSync()
     }
 
     fun updateChecklistItemDueDate(id: String, dueDate: String?) {
@@ -154,6 +185,56 @@ class UciRepository(private val context: Context) {
         }
         _checklist.value = updated
         localStore.saveChecklist(email, updated)
+        triggerProfileSync()
+    }
+
+    fun addCustomChecklistItem(title: String, description: String, category: String, dueDate: String? = null) {
+        val email = _currentUserEmail.value ?: return
+        val newItem = ChecklistItem(
+            id = "custom_${System.currentTimeMillis()}",
+            title = title,
+            description = description,
+            category = category,
+            isChecked = false,
+            dueDate = dueDate
+        )
+        val updated = _checklist.value + newItem
+        _checklist.value = updated
+        localStore.saveChecklist(email, updated)
+        triggerProfileSync()
+        
+        triggerSelfNotification(
+            "New Task Added",
+            "You added custom task: '$title' to your checklist."
+        )
+    }
+
+    fun deleteChecklistItem(id: String) {
+        val email = _currentUserEmail.value ?: return
+        val updated = _checklist.value.filter { it.id != id }
+        _checklist.value = updated
+        localStore.saveChecklist(email, updated)
+        triggerProfileSync()
+    }
+
+    fun updateLanguageScores(ielts: Double, topik: Int) {
+        val email = _currentUserEmail.value ?: return
+        val currentProfile = _userProfile.value
+        val updatedProfile = currentProfile.copy(
+            ieltsScore = ielts,
+            topikLevel = topik
+        )
+        updateProfile(updatedProfile)
+        
+        triggerSelfNotification(
+            "Language Score Updated",
+            "Your credentials updated to IELTS $ielts and TOPIK Level $topik!"
+        )
+    }
+
+    fun triggerProfileSync() {
+        val profile = _userProfile.value
+        updateProfile(profile)
     }
 
     init {
@@ -161,8 +242,94 @@ class UciRepository(private val context: Context) {
         if (activeEmail != null) {
             loadUserData(activeEmail)
         }
-        // Load programs
-        _programs.value = localStore.getPrograms()
+        syncVerifiedProgramsWithSupabase()
+    }
+
+    fun syncVerifiedProgramsWithSupabase() {
+        CoroutineScope(Dispatchers.IO).launch {
+            val localProgs = localStore.getPrograms()
+            
+            val supabaseUrl = BuildConfig.SUPABASE_URL
+            val supabaseAnonKey = BuildConfig.SUPABASE_ANON_KEY
+            if (supabaseAnonKey.isNotBlank() && !supabaseAnonKey.contains("YOUR_SUPABASE")) {
+                try {
+                    val service = NetworkClient.getSupabaseService(supabaseUrl)
+                    val onlineList = service.getVerifiedPrograms(supabaseAnonKey)
+                    if (onlineList.isEmpty()) {
+                        Log.d("SupabaseInit", "Supabase verified_programmes table is empty. Initializing...")
+                        val activeLocal = localStore.getPrograms()
+                        activeLocal.forEach { p ->
+                            val body = mapOf(
+                                "id" to p.id,
+                                "universityName" to p.universityName,
+                                "courseName" to p.courseName,
+                                "country" to p.country,
+                                "degreeLevel" to p.degreeLevel,
+                                "subject" to p.subject,
+                                "tuitionFee" to p.tuitionFee,
+                                "duration" to p.duration,
+                                "intake" to p.intake,
+                                "ieltsRequirement" to p.ieltsRequirement,
+                                "topikRequirement" to p.topikRequirement,
+                                "description" to p.description,
+                                "isVerified" to p.isVerified,
+                                "scholarshipAvailable" to p.scholarshipAvailable,
+                                "logoUrl" to p.logoUrl,
+                                "location" to p.location,
+                                "acceptanceRate" to p.acceptanceRate
+                            )
+                            try {
+                                service.insertVerifiedProgram(
+                                    apiKey = supabaseAnonKey,
+                                    authorization = "Bearer $supabaseAnonKey",
+                                    program = body
+                                )
+                            } catch (e: Exception) {
+                                Log.e("SupabaseInit", "Error in payload insert: ${e.localizedMessage}")
+                            }
+                        }
+                    } else {
+                        val parsed = onlineList.mapNotNull { m ->
+                            try {
+                                Program(
+                                    id = m["id"] as? String ?: return@mapNotNull null,
+                                    universityName = m["universityName"] as? String ?: (m["university_name"] as? String ?: ""),
+                                    courseName = m["courseName"] as? String ?: (m["course_name"] as? String ?: ""),
+                                    country = m["country"] as? String ?: "",
+                                    degreeLevel = m["degreeLevel"] as? String ?: (m["degree_level"] as? String ?: "Bachelor"),
+                                    subject = m["subject"] as? String ?: "",
+                                    tuitionFee = m["tuitionFee"] as? String ?: (m["tuition_fee"] as? String ?: "৳5,00,000 / Year"),
+                                    duration = m["duration"] as? String ?: "",
+                                    intake = m["intake"] as? String ?: "",
+                                    ieltsRequirement = (m["ieltsRequirement"] as? Number)?.toDouble() ?: (m["ielts_requirement"] as? Number)?.toDouble() ?: 0.0,
+                                    topikRequirement = (m["topikRequirement"] as? Number)?.toInt() ?: (m["topik_requirement"] as? Number)?.toInt() ?: 0,
+                                    description = m["description"] as? String ?: "",
+                                    isVerified = m["isVerified"] as? Boolean ?: (m["is_verified"] as? Boolean ?: true),
+                                    scholarshipAvailable = m["scholarshipAvailable"] as? String ?: (m["scholarship_available"] as? String ?: "Up to 50%"),
+                                    logoUrl = m["logoUrl"] as? String ?: (m["logo_url"] as? String ?: ""),
+                                    location = m["location"] as? String ?: "",
+                                    acceptanceRate = m["acceptanceRate"] as? String ?: (m["acceptance_rate"] as? String ?: "85%")
+                                )
+                            } catch (ee: Exception) {
+                                null
+                            }
+                        }
+                        if (parsed.isNotEmpty()) {
+                            withContext(Dispatchers.Main) {
+                                _programs.value = parsed
+                                localStore.savePrograms(parsed)
+                            }
+                        }
+                    }
+                } catch (e: Exception) {
+                    Log.e("SupabaseInit", "Failed to sync verified programs: ${e.localizedMessage}")
+                }
+            } else {
+                withContext(Dispatchers.Main) {
+                    _programs.value = localStore.getPrograms()
+                }
+            }
+        }
     }
 
     private fun loadUserData(email: String) {
@@ -172,6 +339,123 @@ class UciRepository(private val context: Context) {
         _notifications.value = localStore.getNotifications(email)
         _chatHistory.value = localStore.getChatHistory(email)
         _checklist.value = localStore.getChecklist(email)
+        _paymentSubmissions.value = localStore.getPaymentSubmissions(email)
+        _allUserPaymentSubmissions.value = localStore.getAllPaymentSubmissions()
+
+        // Fetch User Profile from Supabase
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val supabaseUrl = BuildConfig.SUPABASE_URL
+                val supabaseAnonKey = BuildConfig.SUPABASE_ANON_KEY
+                if (supabaseAnonKey.isNotBlank() && !supabaseAnonKey.contains("YOUR_SUPABASE")) {
+                    val service = NetworkClient.getSupabaseService(supabaseUrl)
+                    val resultList = service.getProfile(
+                        apiKey = supabaseAnonKey,
+                        authorization = "Bearer $supabaseAnonKey",
+                        select = "*"
+                    )
+                    val match = resultList.firstOrNull { (it["email"] as? String)?.equals(email, ignoreCase = true) == true }
+                    if (match != null) {
+                        val fetchedProfile = UserProfile(
+                            email = email,
+                            fullName = match["full_name"] as? String ?: (match["fullName"] as? String ?: ""),
+                            phone = match["phone"] as? String ?: "",
+                            address = match["address"] as? String ?: "",
+                            dob = match["dob"] as? String ?: "",
+                            educationLevel = match["education_level"] as? String ?: (match["educationLevel"] as? String ?: ""),
+                            gpa = (match["gpa"] as? Number)?.toDouble() ?: 0.0,
+                            gpaScale = (match["gpa_scale"] as? Number)?.toDouble() ?: (match["gpaScale"] as? Number)?.toDouble() ?: 4.0,
+                            intendedCountry = match["intended_country"] as? String ?: (match["intendedCountry"] as? String ?: ""),
+                            intendedIntake = match["intended_intake"] as? String ?: (match["intendedIntake"] as? String ?: ""),
+                            preferredSubject = match["preferred_subject"] as? String ?: (match["preferredSubject"] as? String ?: ""),
+                            budget = match["budget"] as? String ?: "",
+                            ieltsScore = (match["ielts_score"] as? Number)?.toDouble() ?: (match["ieltsScore"] as? Number)?.toDouble() ?: 0.0,
+                            topikLevel = (match["topik_level"] as? Number)?.toInt() ?: (match["topikLevel"] as? Number)?.toInt() ?: 0,
+                            passportStatus = match["passport_status"] as? String ?: "No Passport",
+                            savedPrograms = match["saved_programs"] as? String ?: "",
+                            completedRoadmapSteps = match["completed_roadmap_steps"] as? String ?: ""
+                        )
+                        
+                        val appDataStr = match["applications_data"] as? String ?: ""
+                        val checkDataStr = match["checklist_data"] as? String ?: ""
+                        
+                        val fetchedApps = if (appDataStr.isNotBlank()) {
+                            try {
+                                applicationsAdapter.fromJson(appDataStr) ?: emptyList()
+                            } catch (e: Exception) { emptyList() }
+                        } else emptyList()
+                        
+                        val fetchedChecklist = if (checkDataStr.isNotBlank()) {
+                            try {
+                                checklistAdapter.fromJson(checkDataStr) ?: emptyList()
+                            } catch (e: Exception) { emptyList() }
+                        } else emptyList()
+
+                        withContext(Dispatchers.Main) {
+                            _userProfile.value = fetchedProfile
+                            localStore.saveProfile(fetchedProfile)
+                            if (fetchedApps.isNotEmpty()) {
+                                _applications.value = fetchedApps
+                                localStore.saveApplications(email, fetchedApps)
+                            }
+                            if (fetchedChecklist.isNotEmpty()) {
+                                _checklist.value = fetchedChecklist
+                                localStore.saveChecklist(email, fetchedChecklist)
+                            }
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e("SupabaseProfile", "Failed to sync profile: ${e.localizedMessage}")
+            }
+        }
+
+        // Fetch payments submissions table from Supabase
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val supabaseUrl = BuildConfig.SUPABASE_URL
+                val supabaseAnonKey = BuildConfig.SUPABASE_ANON_KEY
+                if (supabaseAnonKey.isNotBlank() && !supabaseAnonKey.contains("YOUR_SUPABASE")) {
+                    val service = NetworkClient.getSupabaseService(supabaseUrl)
+                    val list = service.getPaymentSubmissions(
+                        apiKey = supabaseAnonKey,
+                        authorization = "Bearer $supabaseAnonKey"
+                    )
+                    if (list.isNotEmpty()) {
+                        val parsed = list.mapNotNull { map ->
+                            try {
+                                val sId = map["id"] as? String ?: return@mapNotNull null
+                                val studId = map["student_id"] as? String ?: (map["studentId"] as? String ?: "")
+                                val pId = map["package_id"] as? String ?: (map["packageId"] as? String ?: "")
+                                val pMethod = map["payment_method"] as? String ?: (map["paymentMethod"] as? String ?: "")
+                                val sPhone = map["sender_phone"] as? String ?: (map["senderPhone"] as? String ?: "")
+                                val tx = map["transaction_id"] as? String ?: (map["transactionId"] as? String ?: "")
+                                val amt = map["amount"] as? String ?: ""
+                                val sc = map["screenshot_path"] as? String ?: (map["screenshotPath"] as? String ?: "")
+                                val stat = map["status"] as? String ?: ""
+                                val adNote = map["admin_note"] as? String ?: (map["adminNote"] as? String ?: "")
+                                val subAt = map["submitted_at"] as? String ?: (map["submittedAt"] as? String ?: "")
+                                val verAt = map["verified_at"] as? String ?: (map["verifiedAt"] as? String ?: "")
+                                val verBy = map["verified_by"] as? String ?: (map["verifiedBy"] as? String ?: "")
+                                PaymentSubmission(sId, studId, pId, pMethod, sPhone, tx, amt, sc, stat, adNote, subAt, verAt, verBy)
+                            } catch (ee: Exception) {
+                                null
+                            }
+                        }
+                        withContext(Dispatchers.Main) {
+                            localStore.saveAllPaymentSubmissions(parsed)
+                            _allUserPaymentSubmissions.value = parsed
+                            
+                            val filteredMine = parsed.filter { it.student_id == email }
+                            localStore.savePaymentSubmissions(email, filteredMine)
+                            _paymentSubmissions.value = filteredMine
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e("SupabasePayment", "Failed to fetch online submissions: ${e.localizedMessage}")
+            }
+        }
 
         // Fetch chat history from Supabase in background to sync
         CoroutineScope(Dispatchers.IO).launch {
@@ -263,6 +547,89 @@ class UciRepository(private val context: Context) {
         }
     }
 
+    suspend fun register(email: String, password: String, fullName: String): Boolean = withContext(Dispatchers.IO) {
+        _isLoading.value = true
+        _error.value = null
+        try {
+            val supabaseUrl = BuildConfig.SUPABASE_URL
+            val supabaseAnonKey = BuildConfig.SUPABASE_ANON_KEY
+            
+            if (supabaseAnonKey.isNotBlank() && !supabaseAnonKey.contains("YOUR_SUPABASE")) {
+                try {
+                    val service = NetworkClient.getSupabaseService(supabaseUrl)
+                    val response = service.signUp(supabaseAnonKey, body = SupabaseAuthRequest(email, password))
+                    if (response.user != null) {
+                        val initialProfile = UserProfile(
+                            email = email,
+                            fullName = fullName
+                        )
+                        val map = mapOf(
+                            "email" to email,
+                            "full_name" to fullName,
+                            "phone" to "",
+                            "address" to "",
+                            "dob" to "",
+                            "education_level" to "HSC / Equivalent",
+                            "gpa" to 0.0,
+                            "gpa_scale" to 4.0,
+                            "intended_country" to "South Korea",
+                            "intended_intake" to "September 2026",
+                            "preferred_subject" to "Computer Science",
+                            "budget" to "৳5,00,000",
+                            "ielts_score" to 0.0,
+                            "topik_level" to 0,
+                            "passport_status" to "No Passport",
+                            "saved_programs" to "",
+                            "completed_roadmap_steps" to "",
+                            "applications_data" to "",
+                            "checklist_data" to ""
+                        )
+                        try {
+                            service.insertProfile(
+                                apiKey = supabaseAnonKey,
+                                authorization = "Bearer $supabaseAnonKey",
+                                profile = map
+                            )
+                        } catch (pe: Exception) {
+                            Log.e("SupabaseProfile", "Failed to insert initial profile: ${pe.localizedMessage}")
+                        }
+                        
+                        localStore.loggedInUserEmail = email
+                        _currentUserEmail.value = email
+                        
+                        localStore.saveProfile(initialProfile)
+                        localStore.saveChecklist(email, localStore.getDefaultChecklist())
+                        
+                        loadUserData(email)
+                        _isLoading.value = false
+                        return@withContext true
+                    }
+                } catch (netEx: Exception) {
+                    Log.e("SupabaseAuth", "Signup failed on cloud, using local fallback: ${netEx.localizedMessage}")
+                }
+            }
+
+            val initialProfile = UserProfile(
+                email = email,
+                fullName = fullName
+            )
+            localStore.loggedInUserEmail = email
+            _currentUserEmail.value = email
+            
+            localStore.saveProfile(initialProfile)
+            localStore.saveChecklist(email, localStore.getDefaultChecklist())
+            
+            loadUserData(email)
+            _isLoading.value = false
+            return@withContext true
+
+        } catch (e: Exception) {
+            _error.value = e.localizedMessage ?: "Failed registration."
+            _isLoading.value = false
+            return@withContext false
+        }
+    }
+
     fun logout() {
         localStore.loggedInUserEmail = null
         _currentUserEmail.value = null
@@ -291,6 +658,211 @@ class UciRepository(private val context: Context) {
                 "Your profile completion has reached $percent%. Suitable verified partner universities are now unlocked!"
             )
         }
+
+        // Sync to Supabase in background
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val supabaseUrl = BuildConfig.SUPABASE_URL
+                val supabaseAnonKey = BuildConfig.SUPABASE_ANON_KEY
+                if (supabaseAnonKey.isNotBlank() && !supabaseAnonKey.contains("YOUR_SUPABASE")) {
+                    val service = NetworkClient.getSupabaseService(supabaseUrl)
+                    val appsJson = try { applicationsAdapter.toJson(_applications.value) } catch (e: Exception) { "" }
+                    val checkJson = try { checklistAdapter.toJson(_checklist.value) } catch (e: Exception) { "" }
+                    val map = mapOf(
+                        "email" to updated.email,
+                        "full_name" to updated.fullName,
+                        "phone" to updated.phone,
+                        "address" to updated.address,
+                        "dob" to updated.dob,
+                        "education_level" to updated.educationLevel,
+                        "gpa" to updated.gpa,
+                        "gpa_scale" to updated.gpaScale,
+                        "intended_country" to updated.intendedCountry,
+                        "intended_intake" to updated.intendedIntake,
+                        "preferred_subject" to updated.preferredSubject,
+                        "budget" to updated.budget,
+                        "ielts_score" to updated.ieltsScore,
+                        "topik_level" to updated.topikLevel,
+                        "passport_status" to updated.passportStatus,
+                        "saved_programs" to updated.savedPrograms,
+                        "completed_roadmap_steps" to updated.completedRoadmapSteps,
+                        "applications_data" to appsJson,
+                        "checklist_data" to checkJson
+                    )
+                    service.insertProfile(
+                        apiKey = supabaseAnonKey,
+                        authorization = "Bearer $supabaseAnonKey",
+                        profile = map
+                    )
+                }
+            } catch (e: Exception) {
+                Log.e("SupabaseProfile", "Failed to sync profile: ${e.localizedMessage}")
+            }
+        }
+    }
+
+    // Toggle interactive admissions roadmap completeness
+    fun toggleRoadmapStep(stepId: String) {
+        val currentProfile = _userProfile.value
+        val steps = currentProfile.completedRoadmapSteps.split(",")
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .toMutableSet()
+            
+        if (steps.contains(stepId)) {
+            steps.remove(stepId)
+        } else {
+            steps.add(stepId)
+        }
+        
+        val newStepsStr = steps.joinToString(",")
+        updateProfile(currentProfile.copy(completedRoadmapSteps = newStepsStr))
+    }
+
+    // Submit a student manual fee payment proof
+    suspend fun submitPayment(
+        packageId: String,
+        method: String,
+        phone: String,
+        txId: String,
+        amount: String,
+        screenshot: String
+    ): Boolean = withContext(Dispatchers.IO) {
+        val email = _currentUserEmail.value ?: return@withContext false
+        val subId = "pay_" + System.currentTimeMillis()
+        val formattedDate = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US).format(java.util.Date())
+        
+        val newSub = PaymentSubmission(
+            id = subId,
+            student_id = email,
+            package_id = packageId,
+            payment_method = method,
+            sender_phone = phone,
+            transaction_id = txId,
+            amount = amount,
+            screenshot_path = screenshot,
+            status = "Pending verification",
+            admin_note = "",
+            submitted_at = formattedDate,
+            verified_at = "",
+            verified_by = ""
+        )
+        
+        // Save locally for student
+        val currentList = localStore.getPaymentSubmissions(email).toMutableList()
+        currentList.removeAll { it.package_id == packageId } // Keep most recent
+        currentList.add(newSub)
+        localStore.savePaymentSubmissions(email, currentList)
+        
+        // Save globally for admin fallback
+        val allSubs = localStore.getAllPaymentSubmissions().toMutableList()
+        allSubs.removeAll { it.id == subId || (it.student_id == email && it.package_id == packageId) }
+        allSubs.add(newSub)
+        localStore.saveAllPaymentSubmissions(allSubs)
+        
+        withContext(Dispatchers.Main) {
+            _paymentSubmissions.value = currentList
+            _allUserPaymentSubmissions.value = allSubs
+        }
+
+        // Try pushing to Supabase
+        try {
+            val supabaseUrl = BuildConfig.SUPABASE_URL
+            val supabaseAnonKey = BuildConfig.SUPABASE_ANON_KEY
+            if (supabaseAnonKey.isNotBlank() && !supabaseAnonKey.contains("YOUR_SUPABASE")) {
+                val service = NetworkClient.getSupabaseService(supabaseUrl)
+                val map = mapOf(
+                    "id" to subId,
+                    "student_id" to email,
+                    "package_id" to packageId,
+                    "payment_method" to method,
+                    "sender_phone" to phone,
+                    "transaction_id" to txId,
+                    "amount" to amount,
+                    "screenshot_path" to screenshot,
+                    "status" to "Pending verification",
+                    "admin_note" to "",
+                    "submitted_at" to formattedDate,
+                    "verified_at" to "",
+                    "verified_by" to ""
+                )
+                service.insertPaymentSubmission(
+                    apiKey = supabaseAnonKey,
+                    authorization = "Bearer $supabaseAnonKey",
+                    submission = map
+                )
+            }
+        } catch (e: Exception) {
+            Log.e("SupabasePayment", "Failed to insert payment submission: ${e.localizedMessage}")
+        }
+        
+        triggerSuccessAnimationEvent("Your payment of $amount BDT for $packageId has been submitted. UCI will verify it manually.")
+        return@withContext true
+    }
+
+    // Verify manual payment submission by Administrator
+    suspend fun verifyPaymentSubmission(
+        id: String,
+        status: String, // "Approved", "Rejected", "Correction required"
+        note: String
+    ): Boolean = withContext(Dispatchers.IO) {
+        val adminMail = _currentUserEmail.value ?: return@withContext false
+        val formattedDate = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US).format(java.util.Date())
+        
+        // Load all submissions and find match
+        val allSubs = localStore.getAllPaymentSubmissions().toMutableList()
+        val index = allSubs.indexOfFirst { it.id == id }
+        if (index != -1) {
+            val old = allSubs[index]
+            val updated = old.copy(
+                status = status,
+                admin_note = note,
+                verified_at = formattedDate,
+                verified_by = adminMail
+            )
+            allSubs[index] = updated
+            localStore.saveAllPaymentSubmissions(allSubs)
+            
+            // Update individual student record
+            val studentEmail = old.student_id
+            val studentSubs = localStore.getPaymentSubmissions(studentEmail).toMutableList()
+            val stIndex = studentSubs.indexOfFirst { it.id == id }
+            if (stIndex != -1) {
+                studentSubs[stIndex] = updated
+                localStore.savePaymentSubmissions(studentEmail, studentSubs)
+            }
+            
+            withContext(Dispatchers.Main) {
+                _allUserPaymentSubmissions.value = allSubs
+                if (studentEmail == _currentUserEmail.value) {
+                    _paymentSubmissions.value = studentSubs
+                }
+            }
+            
+            // Try updating Supabase
+            try {
+                val supabaseUrl = BuildConfig.SUPABASE_URL
+                val supabaseAnonKey = BuildConfig.SUPABASE_ANON_KEY
+                if (supabaseAnonKey.isNotBlank() && !supabaseAnonKey.contains("YOUR_SUPABASE")) {
+                    val service = NetworkClient.getSupabaseService(supabaseUrl)
+                    val updates = mapOf(
+                        "status" to status,
+                        "admin_note" to note,
+                        "verified_at" to formattedDate,
+                        "verified_by" to adminMail
+                    )
+                    service.updatePaymentSubmission(
+                        apiKey = supabaseAnonKey,
+                        authorization = "Bearer $supabaseAnonKey",
+                        idFilter = "eq.$id",
+                        updates = updates
+                    )
+                }
+            } catch (e: Exception) {
+                Log.e("SupabasePayment", "Failed to update payment submission online: ${e.localizedMessage}")
+            }
+        }
+        return@withContext true
     }
 
     // ==========================================
@@ -653,56 +1225,61 @@ class UciRepository(private val context: Context) {
             )
         )
 
-        // Select API key matching user environment config
-        val apiKey = try {
-            val key = BuildConfig.GEMINI_API_KEY
-            if (key.isBlank() || key.contains("MY_GEMINI_API_KEY") || key.contains("placeholder")) {
-                BuildConfig.PPQ_API_KEY
+        val ppqApiKey = try {
+            val key = BuildConfig.PPQ_API_KEY
+            if (key.isBlank() || key.contains("MY_PPQ_API_KEY") || key.contains("placeholder")) {
+                "sk-8mgfdRh5aFY8qhTBpOHkKm"
             } else {
                 key
             }
         } catch (e: Exception) {
-            try {
-                BuildConfig.PPQ_API_KEY
-            } catch (ex: Exception) {
-                "sk-8mgfdRh5aFY8qhTBpOHkKm"
-            }
+            "sk-8mgfdRh5aFY8qhTBpOHkKm"
         }
 
         var aiAnswer = ""
 
-        if (apiKey.isNotBlank()) {
+        // 1. Primary path: PPQ.AI Completion API
+        if (ppqApiKey.isNotBlank()) {
             try {
-                val response = NetworkClient.geminiService.generateContent(apiKey, request)
-                val reply = response.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text
-                if (!reply.isNullOrBlank()) {
-                    aiAnswer = reply
-                } else {
-                    aiAnswer = getBackupAiAnswer(text)
+                val ppqMessages = mutableListOf<PpqMessage>()
+                ppqMessages.add(PpqMessage(role = "system", content = systemPrompt))
+                _chatHistory.value.takeLast(8).forEach { m ->
+                    ppqMessages.add(PpqMessage(role = if (m.isUser) "user" else "assistant", content = m.text))
+                }
+                val ppqReq = PpqRequest(model = "gpt-4o", messages = ppqMessages)
+                val ppqResponse = NetworkClient.ppqService.getChatCompletion("Bearer $ppqApiKey", ppqReq)
+                val ppqReply = ppqResponse.choices.firstOrNull()?.message?.content
+                if (!ppqReply.isNullOrBlank()) {
+                    aiAnswer = ppqReply
                 }
             } catch (netEx: Exception) {
-                Log.e("GeminiCore", "Error querying Gemini API: ${netEx.localizedMessage}. Attempting backup model routing.")
-                
-                // Fallback to secondary endpoint (PPQ completions adapter) in case of system resource constraints
+                Log.e("PPQCore", "Error querying PPQ.AI completions API, falling back to Gemini: ${netEx.localizedMessage}")
+            }
+        }
+
+        // 2. Secondary fallback path: Gemini API
+        if (aiAnswer.isBlank()) {
+            val geminiApiKey = try {
+                val key = BuildConfig.GEMINI_API_KEY
+                if (key.isBlank() || key.contains("MY_GEMINI_API_KEY") || key.contains("placeholder")) "" else key
+            } catch (e: Exception) {
+                ""
+            }
+            if (geminiApiKey.isNotBlank()) {
                 try {
-                    val ppqMessages = mutableListOf<PpqMessage>()
-                    ppqMessages.add(PpqMessage(role = "system", content = systemPrompt))
-                    _chatHistory.value.takeLast(6).forEach { m ->
-                        ppqMessages.add(PpqMessage(role = if (m.isUser) "user" else "assistant", content = m.text))
+                    val response = NetworkClient.geminiService.generateContent(geminiApiKey, request)
+                    val reply = response.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text
+                    if (!reply.isNullOrBlank()) {
+                        aiAnswer = reply
                     }
-                    val ppqReq = PpqRequest(model = "gpt-4o", messages = ppqMessages)
-                    val ppqResponse = NetworkClient.ppqService.getChatCompletion("Bearer $apiKey", ppqReq)
-                    val ppqReply = ppqResponse.choices.firstOrNull()?.message?.content
-                    if (!ppqReply.isNullOrBlank()) {
-                        aiAnswer = ppqReply
-                    } else {
-                        aiAnswer = getBackupAiAnswer(text)
-                    }
-                } catch (pe: Exception) {
-                    aiAnswer = getBackupAiAnswer(text)
+                } catch (gemEx: Exception) {
+                    Log.e("GeminiCore", "Gemini fallback failed: ${gemEx.localizedMessage}")
                 }
             }
-        } else {
+        }
+
+        // 3. Tertiary fallback: Rule-based local responses
+        if (aiAnswer.isBlank()) {
             aiAnswer = getBackupAiAnswer(text)
         }
 

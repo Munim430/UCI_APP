@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.*
 import com.example.ui.components.UciLogoSymbol
 import com.example.ui.components.ProfileCompletionLottie
+import com.example.ui.components.*
 import com.example.ui.theme.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -117,7 +118,7 @@ fun HomeScreen(
         lastScrollOffset = currentOffset
     }
 
-    val countries = listOf("All", "Malaysia", "South Korea", "United Kingdom", "Germany")
+    val countries = listOf("All", "Malaysia", "South Korea", "United Kingdom", "Germany", "USA", "Canada", "Australia")
     val degrees = listOf("All", "Bachelor", "Master")
 
     // Dynamic state computation
@@ -204,60 +205,55 @@ fun HomeScreen(
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(UciBackground)
-            .testTag("home_screen")
+    UciScreenScaffold(
+        applyStatusBarPadding = true,
+        applyHorizontalMargin = true,
+        modifier = Modifier.testTag("home_screen")
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            
-            // Header Bar in Clean Minimalism style
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(UciBackground)
-                    .statusBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text(
-                        text = "Welcome back,",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = UciTextSecondary
-                    )
-                    Text(
-                        text = if (profile.fullName.isNotBlank()) profile.fullName else "Scholar",
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = UciPrimary
-                    )
-                }
-                Spacer(modifier = Modifier.weight(1f))
-                
-                val initials = if (profile.fullName.isNotBlank()) {
-                    profile.fullName.split(" ").filter { it.isNotBlank() }.map { it.first().uppercase() }.joinToString("").take(2)
-                } else "MA"
-                
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(UciSecondary.copy(alpha = 0.15f))
-                        .border(2.dp, Color.White, RoundedCornerShape(16.dp))
-                        .clickable { onNavigateToTab(3) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = initials,
-                        fontWeight = FontWeight.Bold,
-                        color = UciSecondary,
-                        fontSize = 14.sp
-                    )
-                }
+        Box(modifier = Modifier.fillMaxSize()) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Header Bar in Clean Minimalism style
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column {
+                Text(
+                    text = "Welcome back,",
+                    style = UciTypography.BodyMedium,
+                    color = UciTextSecondary
+                )
+                Text(
+                    text = if (profile.fullName.isNotBlank()) profile.fullName else "Scholar",
+                    style = UciTypography.ScreenTitle,
+                    color = UciPrimary
+                )
             }
+            Spacer(modifier = Modifier.weight(1f))
+            
+            val initials = if (profile.fullName.isNotBlank()) {
+                profile.fullName.split(" ").filter { it.isNotBlank() }.map { it.first().uppercase() }.joinToString("").take(2)
+            } else "MA"
+            
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(UciSecondary.copy(alpha = 0.15f))
+                    .border(2.dp, Color.White, RoundedCornerShape(16.dp))
+                    .clickable { onNavigateToTab(3) },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = initials,
+                    fontWeight = FontWeight.Bold,
+                    color = UciSecondary,
+                    style = UciTypography.BodyMedium
+                )
+            }
+        }
 
             // Scrollable Content
             LazyColumn(
@@ -1075,7 +1071,7 @@ fun HomeScreen(
         }
 
         // Floating Admissions AI Card fixed strictly above bottom navigation dock!
-        AnimatedVisibility(
+        androidx.compose.animation.AnimatedVisibility(
             visible = isCardVisible,
             enter = slideInVertically(
                 initialOffsetY = { it },
@@ -1507,6 +1503,7 @@ fun HomeScreen(
             }
         }
     }
+}
 }
 
 @Composable
